@@ -137,7 +137,19 @@ def add_movie():
     return response
 
 
+@app.route("/api/health", methods=["GET"])
+def health():
+    try:
+        conn = get_db_connection()
+        conn.close()
+        return jsonify({"status": "ok"}), 200
+    except psycopg2.OperationalError:
+        return jsonify({"status": "unhealthy"}), 503
+
+
 if __name__ == "__main__":
     create_table()
     print(f"Starting {INSTANCE_ID} on port {PORT}")
-    app.run(debug=False, port=PORT)
+    app.run(host="0.0.0.0", debug=False, port=PORT)
+
+# Docker cache test
