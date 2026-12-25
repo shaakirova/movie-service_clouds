@@ -18,7 +18,7 @@ def test_health_success():
     with patch("backend.app.get_db_connection") as mock_db:
         response = client.get("/api/health")
 
-    assert response.status_code == 404
+    assert response.status_code == 200
     assert response.json["status"] == "ok"
     mock_db.assert_called_once()
 
