@@ -1,0 +1,104 @@
+
+name: Rollback Demo
+
+on:
+  push:
+    branches:
+      - lab3
+    paths:
+      - ".github/workflows/rollback.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: read
+
+jobs:
+  rollback-demo:
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4.2.2
+        with:
+          fetch-depth: 0
+
+      - name: Set working image
+        shell: bash
+        run: |
+          GOOD_SHA=$(git rev-parse 8154b93)
+          echo "GOOD_IMAGE=ghcr.io/${GITHUB_REPOSITORY,,}:${GOOD_SHA}" >> "$GITHUB_ENV"
+          echo "BROKEN_IMAGE=movies:broken" >> "$GITHUB_ENV"
+
+      - name: Login to GHCR
+        uses: docker/login-action@v3.4.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Prepare Docker
+        env:
+          BACKEND_IMAGE: ${{ env.GOOD_IMAGE }}
+        run: |
+          echo "POSTGRES_PASSWORD=$(openssl rand -hex 24)" > .env
+          docker pull "$GOOD_IMAGE"
+          docker compose -f compose.yaml -f compose.deploy.yaml build frontend
+
+      - name: Deploy working version
+        env:
+          BACKEND_IMAGE: ${{ env.GOOD_IMAGE }}
+        run: |
+          docker compose -f compose.yaml -f compose.deploy.yaml up -d --no-build --wait
+          curl -fsS http://localhost:8080/api/health
+          echo
+          echo "WORKING VERSION OK"
+
+      - name: Build broken version
+        run: |
+          cat > Dockerfile.rollback-broken <<'EOF'
+          ARG BASE_IMAGE
+          FROM ${BASE_IMAGE}
+          CMD ["python", "-c", "raise SystemExit(1)"]
+          EOF
+
+          docker build \
+            --build-arg BASE_IMAGE="$GOOD_IMAGE" \
+            -f Dockerfile.rollback-broken \
+            -t "$BROKEN_IMAGE" .
+
+      - name: Deploy broken version
+        env:
+          BACKEND_IMAGE: ${{ env.BROKEN_IMAGE }}
+        run: |
+          docker compose -f compose.yaml -f compose.deploy.yaml up -d --no-build --force-recreate backend
+          sleep 5
+          docker compose -f compose.yaml -f compose.deploy.yaml ps -a
+
+      - name: Verify broken service
+        run: |
+          if curl -fsS --max-time 5 http://localhost:8080/api/health; then
+            echo "ERROR: Broken version is still healthy"
+            exit 1
+          else
+            echo "BROKEN VERSION CONFIRMED"
+          fi
+
+      - name: Rollback to working version
+        env:
+          BACKEND_IMAGE: ${{ env.GOOD_IMAGE }}
+        run: |
+          START=$(date +%s)
+
+          docker compose -f compose.yaml -f compose.deploy.yaml up -d --no-build --force-recreate --wait backend
+
+          curl -fsS --retry 5 --retry-delay 2 \
+            http://localhost:8080/api/health
+
+          END=$(date +%s)
+          DURATION=$((END - START))
+
+          echo
+          echo "ROLLBACK SUCCESSFUL"
+          echo "Rollback duration: ${DURATION} seconds"
+          docker compose -f compose.yaml -f compose.deploy.yaml ps
