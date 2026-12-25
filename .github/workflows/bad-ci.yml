@@ -1,6 +1,9 @@
 name: Bad CI Pipeline
 
 on:
+  push:
+    branches:
+      - lab3
   workflow_dispatch:
 
 jobs:
