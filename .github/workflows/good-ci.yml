@@ -83,10 +83,14 @@ jobs:
       - name: Push image
         run: docker push "$IMAGE"
 
+
       - name: Prepare deployment
+        env:
+          BACKEND_IMAGE: ${{ env.IMAGE }}
         run: |
           echo "POSTGRES_PASSWORD=$(openssl rand -hex 24)" > .env
           docker compose -f compose.yaml -f compose.deploy.yaml build frontend
+
 
       - name: Deploy with Docker Compose
         env:
