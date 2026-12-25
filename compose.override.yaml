@@ -1,0 +1,20 @@
+services:
+  db:
+    restart: unless-stopped
+    cpus: 1.0
+    mem_limit: 256m
+
+  backend:
+    restart: unless-stopped
+    cpus: 1.0
+    mem_limit: 256m
+
+  frontend:
+    restart: unless-stopped
+    cpus: 0.5
+    mem_limit: 128m
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
